@@ -1,0 +1,79 @@
+@startuml
+title Boka utrustning – sekvensdiagram
+hide footbox
+autonumber
+
+actor Kund
+boundary "gränssnitt : Bokningsgränssnitt" as UI
+control "bokningstjänst : Bokningstjänst" as Service
+control "kontroll : Tillgänglighetskontroll" as Availability
+entity "register : Uthyrningsregister" as Register
+
+note over UI, Register
+  Kunden är inloggad.
+  Utrustningsmodell och giltig hyresperiod är valda.
+  Totalpriset har redan visats.
+  Verkligt samtidiga bokningsförsök ingår inte.
+end note
+
+Kund -> UI : bekräfta bokning
+UI -> Service : boka(företag, modell, period, totalpris)
+activate Service
+
+Service -> Register : hämtaExemplar(modell)
+Register --> Service : exemplar med spärrstatus
+
+Service -> Register : hämtaAktivaBokningar(exemplar)
+Register --> Service : aktiva bokningar
+
+Service -> Availability : hittaLedigtExemplar(exemplar,\naktivaBokningar, period)
+activate Availability
+
+Availability -> Availability : kontrollera spärrar,\növerlappning och nästa öppetdag
+
+note right of Availability
+  Kontrollera den önskade perioden
+  mot både tidigare och senare bokningar.
+
+  Returnera ett ledigt exemplar
+  av vald modell, eller inget.
+end note
+
+Availability --> Service : exemplar eller inget
+deactivate Availability
+
+alt Ett tillgängligt exemplar finns
+  Service -> Service : skapaUniktBokningsnummer()
+
+  create entity "bokning : Bokning" as Booking
+  Service -> Booking : skapa(bokningsnummer, företag,\nexemplar, period, totalpris)
+
+  note right of Booking
+    Totalpriset lagras som
+    överenskommet pris.
+    Senare ändringar av dagspriset
+    ändrar inte detta värde.
+  end note
+
+  Service -> Register : spara(bokning)
+  Register --> Service : sparad
+
+  note right of Register
+    Den sparade bokningen
+    reserverar exemplaret.
+  end note
+
+  Service --> UI : bokning skapad med bokningsuppgifter
+  UI --> Kund : visa bokningsnummer, modell,\nhyresperiod och totalpris
+
+else Inget tillgängligt exemplar finns
+  Service --> UI : bokning nekad – inget exemplar tillgängligt
+  UI --> Kund : visa besked om otillgänglighet
+
+  note over Service, Register
+    Ingen bokning eller reservation skapas.
+  end note
+end
+
+deactivate Service
+@enduml

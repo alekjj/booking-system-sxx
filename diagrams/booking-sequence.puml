@@ -1,0 +1,108 @@
+@startuml
+title Booking confirmation – final implementation
+
+hide footbox
+autonumber
+
+boundary "Program.cs\nConsole interface" as Console
+control "bookingService : BookingService" as Service
+control "availabilityService : AvailabilityService" as Availability
+participant "registry : RentalRegistry" as Registry
+
+note over Console, Registry
+  Preconditions:
+  The customer is authenticated.
+  The rental period is valid.
+  The total price has already been displayed.
+
+  Program.cs represents customer confirmation
+  by calling Book with prepared input.
+end note
+
+Console -> Service : Book(company, model, period, agreedTotalPrice)
+activate Service
+
+Service -> Registry : GetItems(model.Id)
+Registry --> Service : items
+
+Service -> Registry : GetActiveBookings(items)
+Registry --> Service : activeBookings
+
+Service -> Availability : FindAvailableItem(items, activeBookings, period)
+activate Availability
+
+note right of Availability
+  Skip blocked items.
+
+  Compare the requested period with
+  existing bookings using PeriodsConflict.
+
+  Apply NextOpenDayAfter to check
+  both earlier and later bookings.
+
+  Return the first available item,
+  or null if no item is available.
+end note
+
+Availability --> Service : availableItem or null
+deactivate Availability
+
+alt availableItem is not null
+
+  Service -> Service : CreateUniqueBookingNumber()
+  activate Service
+
+  loop Generate once; repeat if the number already exists
+    Service -> Service : number = Guid.NewGuid()
+    Service -> Registry : BookingNumberExists(number)
+    Registry --> Service : exists
+  end
+
+  Service --> Service : unique booking number
+  deactivate Service
+
+  create entity "booking : Booking" as Booking
+  Service -> Booking : new Booking(number, company, model,\navailableItem, period, totalPrice)
+
+  note right of Booking
+    Store the agreed total price.
+    It is not recalculated when
+    the confirmation is displayed.
+  end note
+
+  Service -> Registry : Save(booking)
+  Registry --> Service : completed
+
+  note right of Registry
+    The saved booking reserves the item.
+  end note
+
+  Service --> Console : new BookingResult(true, message, booking)
+
+else availableItem is null
+
+  Service --> Console : new BookingResult(false, message, null)
+
+  note over Service, Registry
+    No booking is created or saved.
+  end note
+
+end
+
+deactivate Service
+
+Console -> Console : DisplayResult(result)
+
+alt result.Success and result.Booking is not null
+  note right of Console
+    Display booking confirmation:
+    booking number, company, model,
+    rental period and agreed total price.
+  end note
+else Booking failed
+  note right of Console
+    Display the rejection message.
+  end note
+end
+
+@enduml
